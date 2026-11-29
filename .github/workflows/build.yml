@@ -1,0 +1,55 @@
+name: Build Windows (standalone .exe + VST3)
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  sampler:
+    name: Engine Audio Sampler (Standalone + VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S plugin -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item -Recurse -Force "build/EngineAudioSampler_artefacts/Release/Standalone" out/Standalone
+          Copy-Item -Recurse -Force "build/EngineAudioSampler_artefacts/Release/VST3" out/VST3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EngineAudioSampler-windows-x64
+          path: out
+
+  engine-sim:
+    name: Engine Sim itself (experimental - may need tweaks)
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get engine-sim source
+        run: git clone --recurse-submodules https://github.com/ange-yaghi/engine-sim engine-sim-src
+      - name: Tools
+        run: choco install winflexbison3 -y
+      - name: Boost
+        run: vcpkg install boost-filesystem boost-lexical-cast boost-algorithm --triplet x64-windows
+      - name: Configure
+        run: cmake -S engine-sim-src -B es-build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: Build
+        run: cmake --build es-build --config Release --parallel
+      - name: Apply add-ons
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse -Force engine-sim-addons/es engine-sim-src/
+          Copy-Item -Recurse -Force engine-sim-addons/assets engine-sim-src/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-sim-windows-x64
+          path: |
+            es-build/**/Release/*.exe
+            engine-sim-src/es
+            engine-sim-src/assets
